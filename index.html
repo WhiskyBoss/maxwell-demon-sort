@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>麥克斯韋妖與資訊熵 Maxwell's Demon</title>
+<style>
+:root{--bg:#0d0a1a;--panel:#1a1433;--panel2:#140f2a;--ink:#efeaff;--mut:#b3a8d9;--acc:#c084fc;--acc2:#fbbf24;--bad:#fb7185;--good:#4ade80;--line:#342a5e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 15% -10%,#33215e,transparent),var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header,main,footer{max-width:1120px;margin:auto;padding:16px}
+h1{font-size:clamp(1.4rem,4vw,2.2rem);margin:.2em 0}.sub{color:var(--mut);margin:.2em 0 1em}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:860px){.grid{grid-template-columns:1.5fr 1fr}.grid2{grid-template-columns:1fr 1fr}}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+canvas{width:100%;height:auto;display:block;background:#0a0720;border:1px solid var(--line);border-radius:10px}
+label{display:block;margin:.65em 0 .15em;color:var(--mut);font-size:.92rem}input[type=range]{width:100%;accent-color:var(--acc)}
+.val{color:var(--acc2);font-variant-numeric:tabular-nums;font-weight:600}
+button{background:#2a1f52;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 12px;margin:4px 4px 4px 0;cursor:pointer;font-size:.95rem}
+button:hover,button.on{background:var(--acc);color:#1c0b33;border-color:var(--acc)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin-top:10px}
+.stat{background:#100b28;border:1px solid var(--line);border-radius:10px;padding:8px}.stat b{display:block;font-size:1.12rem;color:var(--acc2);font-variant-numeric:tabular-nums}.stat span{color:var(--mut);font-size:.82rem}
+.eq{font-family:Georgia,serif;background:#100b28;border-left:3px solid var(--acc);padding:8px 12px;border-radius:6px;overflow-x:auto;white-space:nowrap}
+small,footer{color:var(--mut)}.tag{display:inline-block;background:#2e1a4d;color:var(--acc);border:1px solid #5b3a8f;border-radius:20px;padding:1px 10px;font-size:.8rem}
+.meter{height:14px;background:#100b28;border:1px solid var(--line);border-radius:8px;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--bad));width:0%}
+</style>
+</head>
+<body>
+<header>
+<h1>😈 麥克斯韋妖與資訊熵 <span style="color:var(--acc)">Maxwell's Demon</span></h1>
+<p class="sub">分子動力學氣體 + 守門小妖：快分子放行到右室、慢分子放行到左室。追蹤氣體熵的下降，與小妖記憶的 Landauer 抹除成本如何把帳算平。<span class="tag">教學模型</span></p>
+</header>
+<main>
+<div class="grid">
+<section class="card">
+<h2>氣體盒：左室（冷）｜小妖之門｜右室（熱）</h2>
+<canvas id="box" width="720" height="430" aria-label="麥克斯韋妖氣體盒"></canvas>
+<div>
+<button id="play">⏸ 暫停</button><button id="demon" class="on">😈 小妖：開</button>
+<button id="erase">🧹 抹除記憶（付 Landauer 成本）</button><button id="reset">↺ 重置</button>
+</div>
+<label>小妖記憶用量 <span class="val" id="v-mem"></span>（每做一次開/關門決定記 1 bit；滿了必須抹除）</label>
+<div class="meter"><i id="mem-bar"></i></div>
+<div class="stats">
+<div class="stat"><b id="s-tl">—</b><span>左室溫度 T<sub>L</sub>（相對）</span></div>
+<div class="stat"><b id="s-tr">—</b><span>右室溫度 T<sub>R</sub>（相對）</span></div>
+<div class="stat"><b id="s-ds">—</b><span>氣體熵變 ΔS<sub>gas</sub>/k<sub>B</sub></span></div>
+<div class="stat"><b id="s-bits">—</b><span>累計決定（bits）</span></div>
+<div class="stat"><b id="s-erased">—</b><span>已抹除 bits → 熵成本/k<sub>B</sub></span></div>
+<div class="stat"><b id="s-total">—</b><span>總帳 ΔS<sub>gas</sub>/k<sub>B</sub> + 已付抹除熵</span></div>
+</div>
+</section>
+<section class="card">
+<h2>控制</h2>
+<label>粒子數 N（上限 240） <span class="val" id="v-n"></span></label>
+<input type="range" id="n" min="40" max="240" step="10" value="140">
+<label>速度門檻 v*（快/慢分界） <span class="val" id="v-th"></span></label>
+<input type="range" id="th" min="0.4" max="2.4" step="0.05" value="1.15">
+<label>記憶容量（bits） <span class="val" id="v-cap"></span></label>
+<input type="range" id="cap" min="16" max="512" step="16" value="128">
+<label>模擬速度 <span class="val" id="v-speed"></span></label>
+<input type="range" id="speed" min="0.2" max="3" step="0.1" value="1">
+<div id="presets">
+<button data-preset="classic">經典小妖</button><button data-preset="tiny">小記憶（常抹除）</button><button data-preset="greedy">貪快門檻</button><button data-preset="off">無妖對照</button>
+</div>
+<p class="eq">抹除 1 bit 的最小放熱 Q ≥ k<sub>B</sub>T ln 2（Landauer）</p>
+<p><small>模型（教學模型）：二維理想氣體、彈性牆碰撞、粒子間不碰撞（示意）；小妖在分子抵達隔板時依速率決定放行或反射，每次決定寫入 1 bit 記憶。氣體熵以二維 Sackur–Tetrode 型公式 S/k<sub>B</sub>=Σ<sub>室</sub> N[ln(A/N)+ln T+const] 估計（近似）。記憶滿時自動抹除並把 ln2·bits 計入環境熵——第二定律的帳因此算平：ΔS<sub>gas</sub> 的下降不超過資訊成本。</small></p>
+</section>
+</div>
+<div class="grid grid2" style="margin-top:14px">
+<section class="card"><h2>左右室溫度隨時間</h2>
+<canvas id="chart-t" width="520" height="300" aria-label="溫度圖"></canvas>
+<small>橘：右室（熱）；藍：左室（冷）。關閉小妖後溫差應逐漸消失（趨向平衡）。</small></section>
+<section class="card"><h2>熵帳本（單位 k<sub>B</sub>）</h2>
+<canvas id="chart-s" width="520" height="300" aria-label="熵圖"></canvas>
+<small>紫：ΔS<sub>gas</sub>（可為負）；綠：累計抹除熵成本；黃：總帳。總帳不應系統性地低於 0。</small></section>
+</div>
+<section class="card" style="margin-top:14px"><h2>物理重點</h2>
+<ul>
+<li><b>Szilárd / Brillouin / Landauer / Bennett</b>：測量本身可近乎免費，真正的成本在於<b>抹除</b>小妖的記憶——每抹除 1 bit 至少向環境放熱 k<sub>B</sub>T ln 2。</li>
+<li>小妖降低氣體熵的速率，上限由它處理資訊的速率決定；把記憶也算進系統，總熵不減。</li>
+<li>實驗上（Bérut 等 2012）已量測到 Landauer 極限附近的抹除放熱。</li>
+<li>本頁熵值為粗粒化估計（近似），小系統漲落明顯；請看趨勢而非單點數值。</li>
+</ul></section>
+</main>
+<footer><p>免責聲明：本網站為非營利教育用途。模擬為教學模型（理想氣體、熵為近似估計、粒子間碰撞省略為示意），不代表精確的非平衡熱力學計算。</p></footer>
+<script>
+"use strict";
+/* ---------- Core logic ---------- */
+var KB=1.380649e-23, LN2=Math.log(2), MAX_N=240;
+function landauerCost(bits,T){return bits*KB*T*LN2;} /* joules */
+function landauerEntropyPerBit(){return LN2;} /* in units of k_B */
+function demonAllows(speed,vx,threshold){
+  /* fast molecules may pass left->right; slow may pass right->left */
+  if(vx>0) return speed>threshold;
+  if(vx<0) return speed<threshold;
+  return false;
+}
+/* 2D Sackur-Tetrode-like entropy (units of k_B), up to an additive constant */
+function chamberEntropy(N,area,T){
+  if(N<=0||T<=0)return 0;
+  return N*(Math.log(area/N)+Math.log(T)+1);
+}
+function gasEntropy(L,R){ /* L,R: {n,area,T} */
+  return chamberEntropy(L.n,L.area,L.T)+chamberEntropy(R.n,R.area,R.T);
+}
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;
+  var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(rng){var u=0,v=0;while(!u)u=rng();while(!v)v=rng();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+
+var W=12,H=7.2; /* box units; partition at x=W/2, door half-height */
+var DOOR=0.55;
+function createSim(opts){
+  opts=opts||{};
+  var n=Math.min(MAX_N,Math.max(2,opts.n||140));
+  var rng=mulberry32(opts.seed==null?12345:opts.seed);
+  var T0=opts.T0||1, sigma=Math.sqrt(T0);
+  var ps=[];
+  for(var i=0;i<n;i++){
+    ps.push({x:0.3+rng()*(W-0.6),y:0.3+rng()*(H-0.6),
+             vx:gauss(rng)*sigma,vy:gauss(rng)*sigma});
+  }
+  var sim={particles:ps,t:0,threshold:opts.threshold||1.15,
+    demonOn:opts.demonOn!==false,capacity:opts.capacity||128,
+    memoryBits:0,totalDecisions:0,erasedBits:0,erasureEntropy:0,
+    autoErasures:0,S0:0,history:[]};
+  sim.S0=gasEntropy(chamberStats(sim).L,chamberStats(sim).R);
+  return sim;
+}
+function chamberStats(sim){
+  var L={n:0,ke:0,area:(W/2)*H},R={n:0,ke:0,area:(W/2)*H};
+  sim.particles.forEach(function(p){
+    var c=p.x<W/2?L:R;c.n++;c.ke+=0.5*(p.vx*p.vx+p.vy*p.vy);
+  });
+  /* 2D ideal gas: <KE>=k_B T (units k_B=1,m=1) */
+  L.T=L.n?L.ke/L.n:0;R.T=R.n?R.ke/R.n:0;
+  return {L:L,R:R};
+}
+function totalEnergy(sim){var e=0;sim.particles.forEach(function(p){e+=0.5*(p.vx*p.vx+p.vy*p.vy);});return e;}
+function eraseMemory(sim){
+  var bits=sim.memoryBits;
+  sim.erasureEntropy+=bits*LN2;sim.erasedBits+=bits;sim.memoryBits=0;
+  return bits;
+}
+function stepSim(sim,dt){
+  sim.t+=dt;
+  var mid=W/2;
+  for(var i=0;i<sim.particles.length;i++){
+    var p=sim.particles[i],ox=p.x;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;
+    if(p.y<0.12){p.y=0.12;p.vy=Math.abs(p.vy);}
+    if(p.y>H-0.12){p.y=H-0.12;p.vy=-Math.abs(p.vy);}
+    if(p.x<0.12){p.x=0.12;p.vx=Math.abs(p.vx);}
+    if(p.x>W-0.12){p.x=W-0.12;p.vx=-Math.abs(p.vx);}
+    /* partition crossing */
+    var crossed=(ox<mid&&p.x>=mid)||(ox>=mid&&p.x<mid);
+    if(crossed){
+      var atDoor=Math.abs(p.y-H/2)<DOOR;
+      var allow=false;
+      if(atDoor){
+        if(sim.demonOn){
+          var speed=Math.hypot(p.vx,p.vy);
+          allow=demonAllows(speed,p.vx,sim.threshold);
+          sim.memoryBits++;sim.totalDecisions++;
+          if(sim.memoryBits>=sim.capacity){eraseMemory(sim);sim.autoErasures++;}
+        }else allow=true; /* open door, no demon */
+      }
+      if(!allow){p.x=ox<mid?mid-0.001:mid+0.001;p.vx=-p.vx;}
+    }
+  }
+  return sim;
+}
+function entropyLedger(sim){
+  var st=chamberStats(sim);
+  var dS=gasEntropy(st.L,st.R)-sim.S0;
+  return {dSgas:dS,erasureEntropy:sim.erasureEntropy,
+    storedEntropy:sim.memoryBits*LN2,
+    totalPaid:dS+sim.erasureEntropy,
+    totalWithMemory:dS+sim.erasureEntropy+sim.memoryBits*LN2,
+    TL:st.L.T,TR:st.R.T,nL:st.L.n,nR:st.R.n};
+}
+
+/* ---------- UI ---------- */
+var state={n:140,th:1.15,cap:128,speed:1,playing:true,sim:null};
+function $(id){return document.getElementById(id);}
+function ctx(id){var c=$(id);if(!c||!c.getContext)return null;try{return c.getContext("2d");}catch(e){return null;}}
+function reset(seed){
+  state.sim=createSim({n:state.n,threshold:state.th,capacity:state.cap,
+    demonOn:state.sim?state.sim.demonOn:true,seed:seed==null?(Math.random()*1e9|0):seed});
+  state.sim.history=[];
+  syncLabels();draw();
+}
+function syncLabels(){
+  $("v-n").textContent=state.n;$("v-th").textContent=state.th.toFixed(2);
+  $("v-cap").textContent=state.cap;$("v-speed").textContent=state.speed.toFixed(1)+"×";
+}
+function speedColor(s){
+  if(s<0.7)return "#60a5fa";if(s<1.15)return "#a5b4fc";if(s<1.7)return "#fbbf24";return "#fb7185";
+}
+function draw(){
+  var sim=state.sim;if(!sim)return;
+  var g=ctx("box");
+  if(g){
+    var cw=720,ch=430,sx=cw/W,sy=ch/H;
+    g.clearRect(0,0,cw,ch);
+    g.fillStyle="rgba(96,165,250,.07)";g.fillRect(0,0,cw/2,ch);
+    g.fillStyle="rgba(251,113,133,.07)";g.fillRect(cw/2,0,cw/2,ch);
+    g.strokeStyle="#c084fc";g.lineWidth=4;g.beginPath();
+    g.moveTo(cw/2,0);g.lineTo(cw/2,ch/2-DOOR*sy);
+    g.moveTo(cw/2,ch/2+DOOR*sy);g.lineTo(cw/2,ch);g.stroke();
+    g.font="26px sans-serif";g.fillText(sim.demonOn?"😈":"🚪",cw/2-14,ch/2+9);
+    sim.particles.forEach(function(p){
+      g.fillStyle=speedColor(Math.hypot(p.vx,p.vy));
+      g.beginPath();g.arc(p.x*sx,p.y*sy,3.4,0,7);g.fill();
+    });
+    g.fillStyle="#b3a8d9";g.font="14px sans-serif";
+    g.fillText("冷室",12,22);g.fillText("熱室",cw-48,22);
+  }
+  var led=entropyLedger(sim);
+  $("s-tl").textContent=led.TL.toFixed(2);$("s-tr").textContent=led.TR.toFixed(2);
+  $("s-ds").textContent=led.dSgas.toFixed(1);
+  $("s-bits").textContent=sim.totalDecisions;
+  $("s-erased").textContent=sim.erasedBits+" → "+led.erasureEntropy.toFixed(1);
+  $("s-total").textContent=led.totalPaid.toFixed(1);
+  $("v-mem").textContent=sim.memoryBits+" / "+sim.capacity+" bits";
+  $("mem-bar").style.width=Math.min(100,100*sim.memoryBits/sim.capacity)+"%";
+  drawCharts();
+}
+function lineChart(id,series,colors,labels){
+  var g=ctx(id);if(!g)return;var Wc=520,Hc=300,pad=42;
+  g.clearRect(0,0,Wc,Hc);g.strokeStyle="#342a5e";g.strokeRect(pad,10,Wc-pad-10,Hc-pad-10);
+  var hist=state.sim.history;if(hist.length<2)return;
+  var mn=1e9,mx=-1e9;
+  series.forEach(function(k){hist.forEach(function(h){mn=Math.min(mn,h[k]);mx=Math.max(mx,h[k]);});});
+  if(mx-mn<1e-6){mx+=0.5;mn-=0.5;}
+  var X=function(i){return pad+(Wc-pad-10)*i/(hist.length-1);};
+  var Y=function(v){return Hc-pad-(Hc-pad-10)*(v-mn)/(mx-mn);};
+  if(mn<0&&mx>0){g.strokeStyle="rgba(179,168,217,.4)";g.beginPath();g.moveTo(pad,Y(0));g.lineTo(Wc-10,Y(0));g.stroke();}
+  series.forEach(function(k,si){
+    g.strokeStyle=colors[si];g.lineWidth=2.2;g.beginPath();
+    hist.forEach(function(h,i){i?g.lineTo(X(i),Y(h[k])):g.moveTo(X(i),Y(h[k]));});g.stroke();
+    g.fillStyle=colors[si];g.font="13px sans-serif";g.fillText(labels[si],pad+8+si*130,26);
+  });
+  g.fillStyle="#b3a8d9";g.font="12px sans-serif";
+  g.fillText(mx.toFixed(1),4,20);g.fillText(mn.toFixed(1),4,Hc-pad);
+}
+function drawCharts(){
+  lineChart("chart-t",["TL","TR"],["#60a5fa","#fb923c"],["T_L 左","T_R 右"]);
+  lineChart("chart-s",["dS","erased","total"],["#c084fc","#4ade80","#fbbf24"],["ΔS_gas","抹除熵","總帳"]);
+}
+function bind(){
+  $("n").addEventListener("input",function(e){state.n=+e.target.value;reset();});
+  $("th").addEventListener("input",function(e){state.th=+e.target.value;if(state.sim)state.sim.threshold=state.th;syncLabels();});
+  $("cap").addEventListener("input",function(e){state.cap=+e.target.value;if(state.sim)state.sim.capacity=state.cap;syncLabels();draw();});
+  $("speed").addEventListener("input",function(e){state.speed=+e.target.value;syncLabels();});
+  $("play").addEventListener("click",function(){state.playing=!state.playing;this.textContent=state.playing?"⏸ 暫停":"▶ 播放";});
+  $("demon").addEventListener("click",function(){
+    state.sim.demonOn=!state.sim.demonOn;
+    this.textContent=state.sim.demonOn?"😈 小妖：開":"😴 小妖：關（門敞開）";
+    this.classList.toggle("on",state.sim.demonOn);draw();});
+  $("erase").addEventListener("click",function(){eraseMemory(state.sim);draw();});
+  $("reset").addEventListener("click",function(){reset();});
+  document.querySelectorAll("#presets button").forEach(function(b){
+    b.addEventListener("click",function(){
+      var p=b.getAttribute("data-preset");
+      if(p==="classic"){state.n=140;state.th=1.15;state.cap=128;}
+      if(p==="tiny"){state.n=140;state.th=1.15;state.cap=16;}
+      if(p==="greedy"){state.n=200;state.th=1.9;state.cap=256;}
+      if(p==="off"){state.n=140;state.th=1.15;state.cap=128;}
+      $("n").value=state.n;$("th").value=state.th;$("cap").value=state.cap;
+      var wasOn=p!=="off";
+      reset(777);state.sim.demonOn=wasOn;
+      $("demon").textContent=wasOn?"😈 小妖：開":"😴 小妖：關（門敞開）";
+      $("demon").classList.toggle("on",wasOn);draw();
+    });});
+}
+bind();reset(20261214);
+var frameCount=0;
+function frame(){
+  if(state.playing&&state.sim){
+    var steps=Math.max(1,Math.round(3*state.speed));
+    for(var i=0;i<steps;i++)stepSim(state.sim,0.016);
+    if(++frameCount%6===0){
+      var led=entropyLedger(state.sim);
+      state.sim.history.push({TL:led.TL,TR:led.TR,dS:led.dSgas,
+        erased:led.erasureEntropy,total:led.totalPaid});
+      if(state.sim.history.length>400)state.sim.history.shift();
+    }
+    draw();
+  }
+  if(typeof requestAnimationFrame!=="undefined")requestAnimationFrame(frame);
+}
+if(typeof requestAnimationFrame!=="undefined")requestAnimationFrame(frame);
+
+window.__app={landauerCost:landauerCost,landauerEntropyPerBit:landauerEntropyPerBit,
+  demonAllows:demonAllows,chamberEntropy:chamberEntropy,gasEntropy:gasEntropy,
+  createSim:createSim,stepSim:stepSim,chamberStats:chamberStats,totalEnergy:totalEnergy,
+  eraseMemory:eraseMemory,entropyLedger:entropyLedger,state:state,MAX_N:MAX_N,KB:KB};
+</script>
+</body>
+</html>
